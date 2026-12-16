@@ -112,8 +112,11 @@ export function buildAchievementsByVideo(
     const stats = statsByVideo.get(video.id)
     // A loaded grouped query makes an absent row an authoritative zero. null
     // means the query has not returned yet, so tag-fed rules must stay silent.
+    const timelineTowerDiveKills = stats?.autoTags?.filter((tag) => tag.type === 'towerdive').length
     const towerDiveKills =
-      towerDiveCounts === null ? undefined : (towerDiveCounts.get(video.id) ?? 0)
+      towerDiveCounts === null
+        ? timelineTowerDiveKills
+        : (towerDiveCounts.get(video.id) ?? timelineTowerDiveKills ?? 0)
     const cached = CACHE.get(video)
 
     let result: VideoAchievements | null

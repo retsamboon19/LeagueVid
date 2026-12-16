@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Activity,
   AlertTriangle,
   CheckSquare,
   DatabaseBackup,
@@ -19,6 +20,7 @@ import type {
   MatchStats,
   VideoRow
 } from '../../../shared/types'
+import { MULTIKILL_FILTER_TYPES } from '../../../shared/types'
 import BackfillStatusBanner from './BackfillStatusBanner'
 import MatchLinker from './MatchLinker'
 import VideoPlayer from './VideoPlayer'
@@ -26,6 +28,7 @@ import MatchTile from './MatchTile'
 import AddMediaPopup from './AddMediaPopup'
 import AchievementCatalogPopup from './AchievementCatalogPopup'
 import MatchHistoryDetail from './MatchHistoryDetail'
+import PlayerInsights, { useInsightControls } from './PlayerInsights'
 import { buildAchievementsByVideo } from '../lib/libraryAchievements'
 import FilterPanel, {
   EMPTY_FILTERS,
@@ -43,7 +46,7 @@ import {
 import { detachedRecording, historyMatchKey, historyMatchToVideoRow } from '../lib/matchHistory'
 
 type SortOrder = 'newest' | 'oldest'
-type LibraryMode = 'matches' | 'recordings'
+type LibraryMode = 'insights' | 'matches' | 'recordings'
 
 const HISTORY_PAGE_SIZE = 50
 
@@ -113,7 +116,8 @@ function passesThreshold(actual: number | null, filter: ThresholdFilter): boolea
 function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): JSX.Element {
   const [videos, setVideos] = useState<VideoRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [libraryMode, setLibraryMode] = useState<LibraryMode>('matches')
+  const [libraryMode, setLibraryMode] = useState<LibraryMode>('insights')
+  const insightControls = useInsightControls()
   const [historyMatches, setHistoryMatches] = useState<MatchHistorySummary[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
   const [historyRefreshing, setHistoryRefreshing] = useState(false)
@@ -178,6 +182,32 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
   const tilesScrollRef = useRef<HTMLDivElement>(null)
   const savedScrollTop = useRef(0)
 
+  const recordingByMatchId = useMemo(() => {
+    const result = new Map<string, VideoRow>()
+    for (const video of videos) {
+      if (video.match_id) result.set(video.match_id, video)
+    }
+    return result
+  }, [videos])
+
+  // Match History uses the same row-shaped filter model as Recordings. A
+  // linked match keeps its real recording row (so favorites and tag-backed
+  // filters still work); history-only matches receive stable negative ids.
+  const historyEntries = useMemo(
+    () =>
+      historyMatches.map((match, index) => ({
+        match,
+        row: recordingByMatchId.get(match.matchId) ?? historyMatchToVideoRow(match, -(index + 1))
+      })),
+    [historyMatches, recordingByMatchId]
+  )
+  const historyRows = useMemo(() => historyEntries.map((entry) => entry.row), [historyEntries])
+  const historyMatchByRowId = useMemo(
+    () => new Map(historyEntries.map((entry) => [entry.row.id, entry.match])),
+    [historyEntries]
+  )
+  const activeFilterRows = libraryMode === 'matches' ? historyRows : videos
+
   async function refresh(): Promise<void> {
     setLoading(true)
     try {
@@ -220,6 +250,9 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
         }))
       })
       setHistoryMatches(matches)
+      setHistoryRefreshError(null)
+    } catch {
+      setHistoryRefreshError('Could not load saved matches. Try refreshing your history.')
     } finally {
       setHistoryLoading(false)
     }
@@ -492,7 +525,7 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
   // fetched, so re-typing the threshold doesn't re-hit disk for everything.
   useEffect(() => {
     if (!filters.leadSwingGoldThreshold) return
-    const linkedVideos = videos.filter((v) => v.match_id !== null)
+    const linkedVideos = activeFilterRows.filter((v) => v.match_id !== null)
     const uncovered = linkedVideos.filter((v) => !leadSwingByVideo.has(v.id))
     if (uncovered.length === 0) return
 
@@ -500,7 +533,11 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
     setLeadSwingLoading(true)
     window.api.riot
       .getLeadSwingBulk({
-        matches: uncovered.map((v) => ({ videoId: v.id, matchId: v.match_id as string })),
+        matches: uncovered.map((v) => ({
+          videoId: v.id,
+          matchId: v.match_id as string,
+          puuid: historyMatchByRowId.get(v.id)?.puuid
+        })),
         accounts: settings.accounts.map((a) => ({ platform: a.platform, puuid: a.puuid }))
       })
       .then((result) => {
@@ -521,7 +558,7 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters.leadSwingGoldThreshold, videos])
+  }, [filters.leadSwingGoldThreshold, activeFilterRows, libraryMode])
 
   // Loads timeline-free stats for every linked video, so the tiles can show
   // achievement chips backed by the real rule engine.
@@ -573,7 +610,7 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
   }, [videos, settings.accounts.length])
 
   const needsCompleteAchievementData =
-    showAchievementCatalog || filters.achievementIds.length > 0
+    showAchievementCatalog || filters.achievementIds.length > 0 || filters.multikillTiers.length > 0
 
   // Achievement counts and filters are authoritative, so while either UI is
   // in use they upgrade the lightweight tile stats to the exact same full
@@ -582,7 +619,7 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
   useEffect(() => {
     if (!needsCompleteAchievementData || settings.accounts.length === 0) return
 
-    const uncovered = videos.filter(
+    const uncovered = activeFilterRows.filter(
       (video) =>
         video.match_id !== null &&
         fullAchievementMatchByVideo.get(video.id) !== video.match_id
@@ -604,7 +641,8 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
           const result = await window.api.riot.getMatchStatsBulk({
             matches: batch.map((video) => ({
               videoId: video.id,
-              matchId: video.match_id as string
+              matchId: video.match_id as string,
+              puuid: historyMatchByRowId.get(video.id)?.puuid
             })),
             accounts
           })
@@ -640,7 +678,7 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
     // The loop covers the snapshot's entire uncovered set. Depending on the
     // per-batch completion map would cancel that same loop after batch one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsCompleteAchievementData, videos, settings.accounts])
+  }, [needsCompleteAchievementData, activeFilterRows, libraryMode, settings.accounts])
 
   // "Go home": clear anything that could be hiding the list, and leave any
   // drilled-into view. Skipped on first mount (nothing to reset yet).
@@ -651,7 +689,7 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
     setPlayingVideoId(null)
     setViewingHistoryMatch(null)
     setLinkingVideoId(null)
-    setLibraryMode('matches')
+    setLibraryMode('insights')
     setBulkProgress(null)
     setShowLinkScope(false)
     setShowAchievementCatalog(false)
@@ -718,16 +756,22 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
     () => buildAchievementsByVideo(videos, statsByVideo, towerDiveCounts),
     [videos, statsByVideo, towerDiveCounts]
   )
+  const historyAchievementsByRow = useMemo(
+    () => buildAchievementsByVideo(historyRows, statsByVideo, towerDiveCounts),
+    [historyRows, statsByVideo, towerDiveCounts]
+  )
+  const activeAchievements =
+    libraryMode === 'matches' ? historyAchievementsByRow : achievementsByVideo
 
   const achievementCountsComplete = useMemo(
     () =>
       towerDiveCounts !== null &&
-      videos
+      activeFilterRows
         .filter((video) => video.match_id !== null)
         .every(
           (video) => fullAchievementMatchByVideo.get(video.id) === (video.match_id as string)
         ),
-    [videos, towerDiveCounts, fullAchievementMatchByVideo]
+    [activeFilterRows, towerDiveCounts, fullAchievementMatchByVideo]
   )
 
   // How many recordings earned each achievement, for the catalog. Derived from
@@ -735,11 +779,26 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
   // than a second run of the rules.
   const achievementCounts = useMemo(() => {
     const counts = new Map<string, number>()
-    for (const { earnedIds } of achievementsByVideo.values()) {
+    for (const { earnedIds } of activeAchievements.values()) {
       for (const id of earnedIds) counts.set(id, (counts.get(id) ?? 0) + 1)
     }
     return counts
-  }, [achievementsByVideo])
+  }, [activeAchievements])
+
+  const multikillByRow = useMemo(() => {
+    const result = new Map<number, Set<string>>()
+    for (const [id, tags] of multikillByVideo) result.set(id, new Set(tags))
+    for (const [id, stats] of statsByVideo) {
+      for (const tag of stats.autoTags ?? []) {
+        if (!(MULTIKILL_FILTER_TYPES as readonly string[]).includes(tag.type)) continue
+        const tags = result.get(id) ?? new Set<string>()
+        tags.add(tag.type)
+        if (tag.detail === 'solo') tags.add(`${tag.type}:solo`)
+        result.set(id, tags)
+      }
+    }
+    return result
+  }, [multikillByVideo, statsByVideo])
 
   const toggleAchievementFilter = useCallback((achievementId: string): void => {
     setFilters((prev) => ({
@@ -754,8 +813,11 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
     setFilters((prev) => ({ ...prev, achievementIds: [] }))
   }, [])
 
-  const filteredVideos = useMemo(() => {
-    const filtered = videos.filter((video) => {
+  function matchesActiveFilters(
+    video: VideoRow,
+    achievements: typeof activeAchievements,
+    includeRecordingOnlyFilters: boolean
+  ): boolean {
       // championsPlayed/enemyLaner are resolved champion ids from the
       // autocomplete (e.g. "MonkeyKing"), matching the exact form Riot
       // stores in championName -- no fuzzy matching needed at this point.
@@ -773,7 +835,7 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
       // earned ANY of the picked ones. An unlinked recording has no entry here
       // and so never matches -- correct, since there's nothing to have earned.
       if (filters.achievementIds.length > 0) {
-        const earned = achievementsByVideo.get(video.id)?.earnedIds
+        const earned = achievements.get(video.id)?.earnedIds
         if (!earned) return false
         if (!filters.achievementIds.some((id) => earned.has(id))) return false
       }
@@ -798,10 +860,12 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
       if (!passesThreshold(csPerMin, filters.csPerMin)) return false
       if (!passesThreshold(video.gold_diff, filters.goldDiff)) return false
 
-      if (showOnlySuspicious && !suspiciousVideoIds.has(video.id)) return false
+      if (includeRecordingOnlyFilters && showOnlySuspicious && !suspiciousVideoIds.has(video.id)) {
+        return false
+      }
 
       if (filters.multikillTiers.length > 0) {
-        const videoTags = multikillByVideo.get(video.id)
+        const videoTags = multikillByRow.get(video.id)
         if (!videoTags) return false
         // OR across selected tiers: a video matching ANY selected tier
         // counts. "Solo" narrows within that -- of the selected tiers, at
@@ -840,7 +904,12 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
       }
 
       return true
-    })
+  }
+
+  const filteredVideos = useMemo(() => {
+    const filtered = videos.filter((video) =>
+      matchesActiveFilters(video, achievementsByVideo, true)
+    )
 
     return [...filtered].sort((a, b) => {
       const aTime = a.recorded_at ?? 0
@@ -853,27 +922,38 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
     sortOrder,
     showOnlySuspicious,
     suspiciousVideoIds,
-    multikillByVideo,
+    multikillByRow,
     leadSwingByVideo,
     achievementsByVideo
   ])
 
-  const sortedHistoryMatches = useMemo(() => {
-    return [...historyMatches].sort((a, b) =>
-      sortOrder === 'newest'
-        ? b.gameStartTimestamp - a.gameStartTimestamp
-        : a.gameStartTimestamp - b.gameStartTimestamp
-    )
-  }, [historyMatches, sortOrder])
+  const filteredHistoryEntries = useMemo(
+    () =>
+      historyEntries.filter(({ row }) =>
+        matchesActiveFilters(row, historyAchievementsByRow, false)
+      ),
+    // All predicate inputs are listed explicitly so filter typing updates the
+    // history immediately while cached full-data maps can sharpen the result.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      historyEntries,
+      filters,
+      historyAchievementsByRow,
+      multikillByRow,
+      leadSwingByVideo,
+      suspiciousVideoIds
+    ]
+  )
 
-  const visibleHistoryMatches = sortedHistoryMatches.slice(0, historyVisibleCount)
-  const recordingByMatchId = useMemo(() => {
-    const result = new Map<string, VideoRow>()
-    for (const video of videos) {
-      if (video.match_id) result.set(video.match_id, video)
-    }
-    return result
-  }, [videos])
+  const sortedHistoryEntries = useMemo(() => {
+    return [...filteredHistoryEntries].sort((a, b) =>
+      sortOrder === 'newest'
+        ? b.match.gameStartTimestamp - a.match.gameStartTimestamp
+        : a.match.gameStartTimestamp - b.match.gameStartTimestamp
+    )
+  }, [filteredHistoryEntries, sortOrder])
+
+  const visibleHistoryEntries = sortedHistoryEntries.slice(0, historyVisibleCount)
 
   if (linkingVideo) {
     return (
@@ -906,9 +986,33 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
   if (viewingHistoryMatch) {
     return (
       <MatchHistoryDetail
+        fromInsights={libraryMode === 'insights'}
         match={viewingHistoryMatch}
         settings={settings}
         onBack={() => setViewingHistoryMatch(null)}
+      />
+    )
+  }
+
+  if (libraryMode === 'insights') {
+    return (
+      <PlayerInsights
+        settings={settings}
+        matches={historyMatches}
+        loading={historyLoading}
+        recordingCount={videos.length}
+        onShowMatches={() => setLibraryMode('matches')}
+        onShowRecordings={() => setLibraryMode('recordings')}
+        controls={insightControls}
+        refreshing={historyRefreshing}
+        error={historyRefreshError}
+        onRefresh={handleRefreshMatchHistory}
+        recordings={recordingByMatchId}
+        onOpenMatch={(match) => {
+          const video = recordingByMatchId.get(match.matchId)
+          if (video) openVideo(video.id)
+          else setViewingHistoryMatch(match)
+        }}
       />
     )
   }
@@ -925,12 +1029,20 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
             <div className="library-heading-group">
               <h2>Match history</h2>
               <span className="subtitle">
+                {hasAnyFilter && `${filteredHistoryEntries.length.toLocaleString()} of `}
                 {historyMatches.length.toLocaleString()} cached match
                 {historyMatches.length === 1 ? '' : 'es'}
               </span>
             </div>
             <div className="view-header-actions">
               <div className="library-mode-tabs" role="group" aria-label="Library view">
+                <button
+                  className="library-mode-tab"
+                  onClick={() => setLibraryMode('insights')}
+                  aria-pressed="false"
+                >
+                  <Activity size={15} /> Insights
+                </button>
                 <button className="library-mode-tab library-mode-tab--active" aria-pressed="true">
                   <History size={15} /> Matches
                 </button>
@@ -960,6 +1072,14 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
                 <option value="newest">Newest first</option>
                 <option value="oldest">Oldest first</option>
               </select>
+              <button
+                className={`secondary ${filters.achievementIds.length > 0 ? 'filter-toggle--active' : ''}`}
+                onClick={() => setShowAchievementCatalog(true)}
+                title="Browse every achievement, and filter match history by them"
+              >
+                <Trophy size={15} /> Achievements
+                {filters.achievementIds.length > 0 && ` (${filters.achievementIds.length})`}
+              </button>
             </div>
           </div>
 
@@ -982,10 +1102,25 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
                 Refresh history
               </button>
             </div>
+          ) : filteredHistoryEntries.length === 0 ? (
+            <div className="empty-state">
+              <p className="subtitle">
+                {(filters.achievementIds.length > 0 || filters.multikillTiers.length > 0) &&
+                !achievementCountsComplete
+                  ? 'Checking full match data for the current filters...'
+                  : 'No matches match the current filters.'}
+              </p>
+              {((filters.achievementIds.length === 0 && filters.multikillTiers.length === 0) ||
+                achievementCountsComplete) && (
+                <button className="secondary" onClick={() => setFilters(EMPTY_FILTERS)}>
+                  Clear filters
+                </button>
+              )}
+            </div>
           ) : (
             <>
               <div className="match-tile-list">
-                {visibleHistoryMatches.map((match, index) => {
+                {visibleHistoryEntries.map(({ match, row }) => {
                   const recording = recordingByMatchId.get(match.matchId)
                   if (recording) {
                     return (
@@ -1005,7 +1140,6 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
                     )
                   }
 
-                  const row = historyMatchToVideoRow(match, -(index + 1))
                   return (
                     <MatchTile
                       key={historyMatchKey(match)}
@@ -1021,18 +1155,48 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
                   )
                 })}
               </div>
-              {historyVisibleCount < sortedHistoryMatches.length && (
+              {historyVisibleCount < sortedHistoryEntries.length && (
                 <button
                   className="secondary match-history-load-more"
                   onClick={() => setHistoryVisibleCount((count) => count + HISTORY_PAGE_SIZE)}
                 >
-                  Show {Math.min(HISTORY_PAGE_SIZE, sortedHistoryMatches.length - historyVisibleCount)}{' '}
+                  Show {Math.min(HISTORY_PAGE_SIZE, sortedHistoryEntries.length - historyVisibleCount)}{' '}
                   more matches
                 </button>
               )}
             </>
           )}
         </div>
+
+        <div className="library-column library-column--side">
+          <FilterPanel
+            filters={filters}
+            onChange={setFilters}
+            onBrowseAchievements={() => setShowAchievementCatalog(true)}
+          />
+          {leadSwingLoading && (
+            <p className="subtitle filter-leadswing-loading">Checking lead swing data...</p>
+          )}
+          {(filters.achievementIds.length > 0 || filters.multikillTiers.length > 0) &&
+            (fullAchievementStatsLoading || !achievementCountsComplete) && (
+              <p className="subtitle filter-leadswing-loading">
+                Checking full match data for timeline-backed filter results...
+              </p>
+            )}
+        </div>
+
+        {showAchievementCatalog && (
+          <AchievementCatalogPopup
+            onClose={() => setShowAchievementCatalog(false)}
+            selectedIds={filters.achievementIds}
+            onToggle={toggleAchievementFilter}
+            onClearSelection={clearAchievementFilter}
+            earnedCounts={achievementCounts}
+            countedRecordings={historyAchievementsByRow.size}
+            countsComplete={achievementCountsComplete}
+            filterScope="matches"
+          />
+        )}
       </div>
     )
   }
@@ -1044,6 +1208,13 @@ function Library({ settings, onPlayerActiveChange, homeSignal }: LibraryProps): 
           <h2>Your recordings</h2>
           <div className="view-header-actions">
             <div className="library-mode-tabs" role="group" aria-label="Library view">
+              <button
+                className="library-mode-tab"
+                onClick={() => setLibraryMode('insights')}
+                aria-pressed="false"
+              >
+                <Activity size={15} /> Insights
+              </button>
               <button
                 className="library-mode-tab"
                 onClick={() => setLibraryMode('matches')}

@@ -31,6 +31,8 @@ interface AchievementCatalogPopupProps {
   countedRecordings: number
   /** False while timeline/tag-backed results are still being filled in. */
   countsComplete: boolean
+  /** The list currently being filtered. */
+  filterScope?: 'recordings' | 'matches'
 }
 
 /** One catalog entry: everything the list needs, and nothing match-specific. */
@@ -84,8 +86,10 @@ function AchievementCatalogPopup({
   onClearSelection,
   earnedCounts,
   countedRecordings,
-  countsComplete
+  countsComplete,
+  filterScope = 'recordings'
 }: AchievementCatalogPopupProps): JSX.Element {
+  const singularScope = filterScope === 'matches' ? 'match' : 'recording'
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [tierFilter, setTierFilter] = useState<AchievementTier | 'all'>('all')
@@ -172,7 +176,7 @@ function AchievementCatalogPopup({
         <p className="subtitle achv-catalog-intro">
           Every achievement LeagueVid looks for, and roughly what each one is about. The exact bar
           is left out on purpose -- these are meant to be found in your own games, not farmed. Pick
-          any of them to filter your recordings down to the games that earned it.
+          any of them to filter your {filterScope} down to the games that earned it.
         </p>
 
         <div className="achv-catalog-controls">
@@ -267,8 +271,8 @@ function AchievementCatalogPopup({
                             aria-pressed={isSelected}
                             title={
                               isSelected
-                                ? 'Remove from the recordings filter'
-                                : 'Filter recordings to games that earned this'
+                                ? `Remove from the ${filterScope} filter`
+                                : `Filter ${filterScope} to games that earned this`
                             }
                           >
                             <span className="achievement-icon" aria-hidden="true">
@@ -289,7 +293,9 @@ function AchievementCatalogPopup({
                                       ? 'checking...'
                                       : count === 0
                                       ? 'none yet'
-                                      : `${count} recording${count === 1 ? '' : 's'}`}
+                                      : `${count} ${singularScope}${
+                                          count === 1 ? '' : filterScope === 'matches' ? 'es' : 's'
+                                        }`}
                                   </span>
                                 )}
                               </span>
@@ -316,16 +322,16 @@ function AchievementCatalogPopup({
           </p>
         ) : countedRecordings > 0 ? (
           <p className="achv-catalog-blurb achv-catalog-note">
-            Counts come from the {countedRecordings} linked recording
-            {countedRecordings === 1 ? '' : 's'} in your library, using the same full match details
-            as each recording&apos;s Achievements tab.
+            Counts come from the {countedRecordings} {singularScope}
+            {countedRecordings === 1 ? '' : filterScope === 'matches' ? 'es' : 's'} in your
+            library, using the same full match details as the Achievements view.
           </p>
         ) : null}
 
         <div className="settings-panel-footer achv-catalog-footer">
           <span className="subtitle">
             {selectedIds.length > 0
-              ? `${selectedIds.length} picked for the recordings filter`
+              ? `${selectedIds.length} picked for the ${filterScope} filter`
               : `${CATALOG.length} achievements in total`}
           </span>
           <div className="achv-catalog-footer-actions">

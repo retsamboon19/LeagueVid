@@ -4,6 +4,7 @@ import { championDisplayName, useDDragon } from '../lib/useDDragon'
 import MatchStatsPanel from './MatchStatsPanel'
 
 interface MatchHistoryDetailProps {
+  fromInsights?: boolean
   match: MatchHistorySummary
   settings: AppSettings
   onBack: () => void
@@ -17,7 +18,7 @@ function friendlyGameMode(gameMode: string): string {
   return gameMode
 }
 
-function MatchHistoryDetail({ match, settings, onBack }: MatchHistoryDetailProps): JSX.Element {
+function MatchHistoryDetail({ fromInsights, match, settings, onBack }: MatchHistoryDetailProps): JSX.Element {
   const ddragon = useDDragon()
   // If two linked accounts shared this match, the clicked card's owner must
   // win MatchStatsPanel's "which account is me?" resolution.
@@ -33,7 +34,7 @@ function MatchHistoryDetail({ match, settings, onBack }: MatchHistoryDetailProps
     <div className="match-history-detail">
       <div className="player-topbar match-history-detail-topbar">
         <button className="secondary" onClick={onBack}>
-          <ArrowLeft size={15} /> Back to match history
+          <ArrowLeft size={15} /> Back to {fromInsights ? 'insights' : 'match history'}
         </button>
         <div className="player-title">
           <span className="player-filename">

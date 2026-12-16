@@ -1196,10 +1196,6 @@ select:focus {
   overflow-y: auto;
 }
 
-.library-view--history {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .library-heading-group {
   display: flex;
   align-items: baseline;

@@ -120,4 +120,26 @@ describe('library achievement evaluation', () => {
     expect(withoutDive.get(video.id)?.earnedIds.has('tower_diver')).toBe(false)
     expect(withDive.get(video.id)?.earnedIds.has('tower_diver')).toBe(true)
   })
+
+  it('uses timeline-derived tags when a match-history row has no recording tags', () => {
+    const historyStats: MatchStats = {
+      ...stats,
+      autoTags: [
+        {
+          type: 'towerdive',
+          gameTimestampMs: 12 * 60_000,
+          label: 'Solo kill under tower',
+          detail: 'solo'
+        }
+      ]
+    }
+
+    const byVideo = buildAchievementsByVideo(
+      [video],
+      new Map([[video.id, historyStats]]),
+      new Map()
+    )
+
+    expect(byVideo.get(video.id)?.earnedIds.has('tower_diver')).toBe(true)
+  })
 })

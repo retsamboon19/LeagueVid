@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0 — Player Insights and advanced match filters
+
+- Open Insights to compare your performance with an earlier stretch of games or with players in the same role from your saved matches.
+- Choose an account, champion, role, queue and date range. Explore trends in farming, combat, survival, objectives and vision, then open the matches behind the numbers.
+- Use advanced filters in Matches as well as Recordings. Review saved matches even when you have no video, or open the linked recording to replay a fight.
+- See more accurate filtered comparisons and tower-dive achievements from saved match timelines.
+
 ## v0.3.10 — First-run API Key Setup
 
 - Added Riot API key setup to the welcome screen before connecting an account.

@@ -16,6 +16,7 @@ import { getCachedApiValue } from '../db/repository'
 import { matchRegionForPlatform } from './client'
 import { analyzeGanks } from './gankAnalyzer'
 import { analyzeAllParticipants } from './teamfightAnalyzer'
+import { extractPlayerEvents } from './extractEvents'
 import type {
   MatchDto,
   MatchTimelineDto,
@@ -439,7 +440,7 @@ function resolveMatchOnly(
 }
 
 export interface GetMatchStatsBulkArgs {
-  matches: Array<{ videoId: number; matchId: string }>
+  matches: Array<{ videoId: number; matchId: string; puuid?: string }>
   accounts: Array<{ platform: PlatformRouting; puuid: string }>
 }
 
@@ -458,8 +459,9 @@ export interface GetMatchStatsBulkArgs {
 export function getMatchStatsBulkLite(args: GetMatchStatsBulkArgs): Record<number, MatchStats> {
   const result: Record<number, MatchStats> = {}
 
-  for (const { videoId, matchId } of args.matches) {
-    const resolved = resolveMatchOnly({ matchId, accounts: args.accounts })
+  for (const { videoId, matchId, puuid } of args.matches) {
+    const accounts = puuid ? args.accounts.filter((account) => account.puuid === puuid) : args.accounts
+    const resolved = resolveMatchOnly({ matchId, accounts })
     if (!resolved) continue
 
     const { match, ownerPuuid } = resolved
@@ -499,8 +501,9 @@ export function getMatchStatsBulkLite(args: GetMatchStatsBulkArgs): Record<numbe
 export function getMatchStatsBulk(args: GetMatchStatsBulkArgs): Record<number, MatchStats> {
   const result: Record<number, MatchStats> = {}
 
-  for (const { videoId, matchId } of args.matches) {
-    const stats = getMatchStats({ matchId, accounts: args.accounts })
+  for (const { videoId, matchId, puuid } of args.matches) {
+    const accounts = puuid ? args.accounts.filter((account) => account.puuid === puuid) : args.accounts
+    const stats = getMatchStats({ matchId, accounts })
     if ('unavailable' in stats) continue
     result[videoId] = stats
   }
@@ -517,6 +520,15 @@ export function getMatchStats(args: GetMatchStatsArgs): MatchStatsResult {
   }
 
   const { match, timeline, ownerPuuid } = resolved
+  return buildMatchStats(match, timeline, ownerPuuid)
+}
+
+/** Pure analysis entry point for the Discord service; no cache writes or API calls. */
+export function buildMatchStats(
+  match: MatchDto,
+  timeline: MatchTimelineDto | null,
+  ownerPuuid: string
+): MatchStats {
   const frames = timeline?.info?.frames ?? []
   const hasTimeline = frames.length > 0
 
@@ -525,7 +537,7 @@ export function getMatchStats(args: GetMatchStatsArgs): MatchStatsResult {
   const focusParticipantId = owner?.participantId ?? participants[0]?.participantId ?? 0
 
   const stats: MatchStats = {
-    matchId: args.matchId,
+    matchId: match.metadata.matchId,
     gameDurationSeconds: match.info.gameDuration,
     gameMode: match.info.gameMode,
     gameVersion: match.info.gameVersion,
@@ -547,7 +559,11 @@ export function getMatchStats(args: GetMatchStatsArgs): MatchStatsResult {
         )
       : {},
     gankByParticipant: computeGankStats(match, frames, hasTimeline),
-    objectives: hasTimeline ? extractObjectives(frames, focusParticipantId) : []
+    objectives: hasTimeline ? extractObjectives(frames, focusParticipantId) : [],
+    autoTags:
+      timeline && owner
+        ? extractPlayerEvents(timeline, owner.participantId, match.info)
+        : []
   }
 
   return stats
@@ -660,7 +676,7 @@ export function getLeadSwing(
 }
 
 export interface GetLeadSwingBulkArgs {
-  matches: Array<{ videoId: number; matchId: string }>
+  matches: Array<{ videoId: number; matchId: string; puuid?: string }>
   accounts: Array<{ platform: PlatformRouting; puuid: string }>
 }
 
@@ -674,8 +690,9 @@ export function getLeadSwingBulk(
   args: GetLeadSwingBulkArgs
 ): Record<number, import('../../shared/types').LeadSwingResult> {
   const result: Record<number, import('../../shared/types').LeadSwingResult> = {}
-  for (const { videoId, matchId } of args.matches) {
-    result[videoId] = getLeadSwing({ matchId, accounts: args.accounts })
+  for (const { videoId, matchId, puuid } of args.matches) {
+    const accounts = puuid ? args.accounts.filter((account) => account.puuid === puuid) : args.accounts
+    result[videoId] = getLeadSwing({ matchId, accounts })
   }
   return result
 }

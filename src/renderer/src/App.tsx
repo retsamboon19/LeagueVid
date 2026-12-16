@@ -71,7 +71,7 @@ function App(): JSX.Element {
                 setShowSettings(false)
                 setHomeSignal((n) => n + 1)
               }}
-              title="Back to your recordings"
+              title="Back to player insights"
             >
               <LeagueVidLogo />
             </button>

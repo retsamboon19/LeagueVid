@@ -172,7 +172,7 @@ const api = {
     // achievement chips on the library's match tiles; skipping timelines is
     // what makes it cheap enough to call for a whole library.
     getMatchStatsBulkLite: (args: {
-      matches: Array<{ videoId: number; matchId: string }>
+      matches: Array<{ videoId: number; matchId: string; puuid?: string }>
       accounts: Array<{ platform: PlatformRouting; puuid: string }>
     }): Promise<Record<number, MatchStats>> =>
       ipcRenderer.invoke('riot:getMatchStatsBulkLite', args),
@@ -180,7 +180,7 @@ const api = {
     // Full stats for exact achievement counts/filtering. Called lazily and in
     // small batches because this reads each match's cached timeline.
     getMatchStatsBulk: (args: {
-      matches: Array<{ videoId: number; matchId: string }>
+      matches: Array<{ videoId: number; matchId: string; puuid?: string }>
       accounts: Array<{ platform: PlatformRouting; puuid: string }>
     }): Promise<Record<number, MatchStats>> => ipcRenderer.invoke('riot:getMatchStatsBulk', args),
 
@@ -195,7 +195,7 @@ const api = {
     // Gold-diff-vs-lane-opponent series for many matches at once, backing
     // the library's comeback/lead-throw filter.
     getLeadSwingBulk: (args: {
-      matches: Array<{ videoId: number; matchId: string }>
+      matches: Array<{ videoId: number; matchId: string; puuid?: string }>
       accounts: Array<{ platform: PlatformRouting; puuid: string }>
     }): Promise<Record<number, LeadSwingResult>> =>
       ipcRenderer.invoke('riot:getLeadSwingBulk', args),

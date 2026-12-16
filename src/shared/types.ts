@@ -227,6 +227,20 @@ export interface MatchHistoryParticipantSummary {
   assists: number
   cs: number
   goldEarned: number
+  win?: boolean
+  damageToChampions?: number | null
+  damageTaken?: number | null
+  damageToObjectives?: number | null
+  damageToTurrets?: number | null
+  visionScore?: number | null
+  wardsPlaced?: number | null
+  wardsKilled?: number | null
+  controlWardsPlaced?: number | null
+  turretKills?: number | null
+  totalTimeSpentDead?: number | null
+  killParticipation?: number | null
+  teamDamageShare?: number | null
+  soloKills?: number | null
   items: number[]
   summoner1Id: number
   summoner2Id: number
@@ -526,6 +540,9 @@ export interface MatchStats {
    */
   gankByParticipant: Record<number, GankStats>
   objectives: ObjectiveEvent[]
+  /** Auto-tags derived from the cached timeline for filter/achievement use.
+   * Omitted by the lightweight bulk path, which deliberately skips timelines. */
+  autoTags?: AutoTagEvent[]
 }
 
 /** Returned instead of MatchStats when the match isn't cached locally. */
