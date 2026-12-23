@@ -1,21 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { existsSync, rmSync } from 'fs'
-import { join } from 'path'
-import { tmpdir } from 'os'
-import { closeDb, initDb } from './index'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { openTestDatabase } from './testDatabase'
 import * as repo from './repository'
 
-const dbPath = join(tmpdir(), `leaguevid-retention-candidates-test-${process.pid}.db`)
-
-beforeAll(async () => {
-  if (existsSync(dbPath)) rmSync(dbPath, { force: true })
-  await initDb(dbPath)
-})
-
-afterAll(() => {
-  closeDb()
-  if (existsSync(dbPath)) rmSync(dbPath, { force: true })
-})
+beforeAll(openTestDatabase)
 
 describe('retention candidate sizes', () => {
   it('reuses the duration-probe size for imported videos', () => {

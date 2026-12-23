@@ -1,8 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { existsSync, rmSync } from 'fs'
-import { join } from 'path'
-import { tmpdir } from 'os'
-import { closeDb, initDb } from './index'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { openTestDatabase } from './testDatabase'
 import * as repo from './repository'
 
 // Covers the gank_feedback table: the migration creating it, and the
@@ -17,21 +14,11 @@ import * as repo from './repository'
 // stable id. If that key were wrong, one verdict would silently overwrite
 // another and the tuning data would be quietly corrupt.
 
-const dbPath = join(tmpdir(), `leaguevid-gank-feedback-test-${process.pid}.db`)
+beforeAll(openTestDatabase)
 
 const MATCH = 'SG2_TEST_GANK'
 const ME = 4
 const AT = 312_000
-
-beforeAll(async () => {
-  if (existsSync(dbPath)) rmSync(dbPath, { force: true })
-  await initDb(dbPath)
-})
-
-afterAll(() => {
-  closeDb()
-  if (existsSync(dbPath)) rmSync(dbPath, { force: true })
-})
 
 describe('gank feedback storage', () => {
   it('starts with no verdicts', () => {

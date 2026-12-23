@@ -1,16 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { existsSync, rmSync } from 'fs'
-import { join } from 'path'
-import { tmpdir } from 'os'
-import { closeDb, initDb } from './index'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { openTestDatabase } from './testDatabase'
 import * as repo from './repository'
 
-const dbPath = join(tmpdir(), `leaguevid-unlink-match-test-${process.pid}.db`)
+beforeAll(openTestDatabase)
 let videoId = 0
 
-beforeAll(async () => {
-  if (existsSync(dbPath)) rmSync(dbPath, { force: true })
-  await initDb(dbPath)
+beforeAll(() => {
   const video = repo.insertVideo({
     filePath: 'C:/recordings/game.mp4',
     fileName: 'game.mp4',
@@ -44,11 +39,6 @@ beforeAll(async () => {
     { timestampMs: 60_000, type: 'kill', label: 'Kill', source: 'auto' },
     { timestampMs: 90_000, type: 'manual', label: 'My note', source: 'manual' }
   ])
-})
-
-afterAll(() => {
-  closeDb()
-  if (existsSync(dbPath)) rmSync(dbPath, { force: true })
 })
 
 describe('unlinkVideoFromMatch', () => {

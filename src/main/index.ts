@@ -1,7 +1,8 @@
-import { app, shell, BrowserWindow, protocol, powerSaveBlocker, globalShortcut } from 'electron'
+import { app, dialog, shell, BrowserWindow, protocol, powerSaveBlocker, globalShortcut } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { initDb, flushPersist } from './db'
+import { RecoveryCancelled } from './db/databaseFile'
 import { registerRiotHandlers } from './riot/ipc'
 import { registerDbHandlers } from './db/ipc'
 import { registerVideoHandlers } from './video/ipc'
@@ -186,9 +187,32 @@ async function startManualRecording(): Promise<void> {
   })
 }
 
+// A second launch can arrive while sql.js is loading or the recovery dialog
+// is open. Remember the request without creating a window before DB IPC exists.
+let startupComplete = false
+let showOnStartup = false
 app.on('second-instance', () => {
-  showMainWindow()
+  if (isQuitting) return
+  if (startupComplete) showMainWindow()
+  else showOnStartup = true
 })
+
+function confirmRecovery(filePath: string, hasBackup: boolean): boolean {
+  const action = hasBackup ? 'Restore backup' : 'Start with an empty library'
+  const effect = hasBackup
+    ? 'LeagueVid found a valid backup. Changes made after that backup may be missing.'
+    : 'No usable automatic backup was found. An empty library starts with default settings and no video links or tags. You can import your recordings again.'
+  return dialog.showMessageBoxSync({
+    type: 'warning',
+    title: 'LeagueVid library recovery',
+    message: 'LeagueVid could not open your library.',
+    detail: `${effect}\n\nIf you continue, LeagueVid will keep a copy of any damaged files beside the database. Your video files will stay in place.\n\n${filePath}`,
+    buttons: [action, 'Quit'],
+    defaultId: hasBackup ? 0 : 1,
+    cancelId: 1,
+    noLink: true
+  }) === 0
+}
 
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return
@@ -200,7 +224,27 @@ app.whenReady().then(async () => {
   })
 
   // Initialize the (WASM) SQLite database before wiring up DB IPC handlers.
-  await initDb()
+  try {
+    await initDb(undefined, {
+      confirmRecovery,
+      onSaveError: (path, code) => {
+        dialog.showErrorBox(
+          'LeagueVid could not save your library',
+          `Recent changes may be lost if you quit. Check available space and folder permissions. LeagueVid will retry on the next save.\n\n${path}${code ? `\n${code}` : ''}`
+        )
+      }
+    })
+  } catch (error) {
+    if (!(error instanceof RecoveryCancelled)) {
+      const code = (error as NodeJS.ErrnoException).code
+      dialog.showErrorBox(
+        'LeagueVid could not open its library',
+        `Check that the folder is writable and has free space, then restart LeagueVid.\n\n${app.getPath('userData')}${code ? `\n${code}` : ''}`
+      )
+    }
+    app.quit()
+    return
+  }
 
   registerMediaProtocol()
   registerRiotHandlers()
@@ -265,7 +309,8 @@ app.whenReady().then(async () => {
     })
     .catch((err) => console.error('[recorder] recovery failed', err))
 
-  createWindow({ show: !launchedHidden() })
+  createWindow({ show: showOnStartup || !launchedHidden() })
+  startupComplete = true
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow({ show: true })

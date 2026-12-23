@@ -26,6 +26,9 @@ backups/
 
 # SQLite artifacts if ever created outside userData during local testing
 *.db
+*.db.last-good.bak
+*.db*.damaged-*
+*.db.*.tmp
 *.db-journal
 *.db-wal
 *.db-shm

@@ -1,6 +1,7 @@
 import initSqlJs, { type Database as SqlJsDatabase } from 'sql.js'
 import { join } from 'path'
-import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'fs'
+import { mkdirSync } from 'fs'
+import { loadDatabase, saveDatabase, type ConfirmRecovery } from './databaseFile'
 import { setRawCachedValue } from './fileCache'
 
 // sql.js runs SQLite compiled to WebAssembly. This avoids native module
@@ -12,6 +13,14 @@ import { setRawCachedValue } from './fileCache'
 let db: SqlJsDatabase | null = null
 let dbFilePath: string | null = null
 
+interface DbOptions {
+  confirmRecovery?: ConfirmRecovery
+  onSaveError?: (path: string, code?: string) => void
+}
+
+let onSaveError: DbOptions['onSaveError']
+let saveErrorReported = false
+
 function defaultDbPath(): string {
   // Lazily required so this module can be used standalone (test scripts)
   // without a running Electron app, by passing an explicit path to initDb().
@@ -22,29 +31,35 @@ function defaultDbPath(): string {
   return join(dir, 'leaguevid.db')
 }
 
-export async function initDb(dbPathOverride?: string): Promise<SqlJsDatabase> {
+export async function initDb(
+  dbPathOverride?: string,
+  options: DbOptions = {}
+): Promise<SqlJsDatabase> {
   if (db) return db
 
   const SQL = await initSqlJs()
-  dbFilePath = dbPathOverride ?? defaultDbPath()
+  const path = dbPathOverride ?? defaultDbPath()
+  const { database, original } = loadDatabase(SQL, path, options.confirmRecovery)
 
-  if (existsSync(dbFilePath)) {
-    db = new SQL.Database(readFileSync(dbFilePath))
-  } else {
-    db = new SQL.Database()
+  // Only publish a usable connection. In particular, a failed migration must
+  // not leave a broken handle for a later launch or a shutdown flush to use.
+  try {
+    migrate(database)
+    migrateAddColumns(database)
+    migrateAddRecordingColumns(database)
+    migrateBackfillProgressColumns(database)
+    dropRetiredTables(database)
+    wipeCacheOnce(database)
+    migrateApiCacheToFiles(database)
+    saveDatabase(path, database, original)
+  } catch (error) {
+    database.close()
+    throw error
   }
 
-  migrate(db)
-  migrateAddColumns(db)
-  migrateAddRecordingColumns(db)
-  migrateBackfillProgressColumns(db)
-  dropRetiredTables(db)
-  wipeCacheOnce(db)
-  migrateApiCacheToFiles(db)
-  // Startup schema work happens in one go, so write it out directly rather
-  // than leaving it queued behind the debounce.
-  persistPending = true
-  writeNow()
+  db = database
+  dbFilePath = path
+  onSaveError = options.onSaveError
   return db
 }
 
@@ -216,10 +231,8 @@ export function getDb(): SqlJsDatabase {
   return db
 }
 
-// Persisting means serializing the WHOLE database and rewriting the file --
-// sql.js has no incremental write path. With the Riot response cache living
-// in this DB, the file runs to hundreds of megabytes, so each persist is
-// hundreds of MB of work regardless of how small the change was.
+// Each save serializes the entire database and refreshes its backup.
+// sql.js has no incremental write path.
 //
 // Two mechanisms keep that from dominating:
 //   - a short debounce, so a burst of writes costs one persist instead of one
@@ -238,8 +251,19 @@ let persistPending = false
 
 function writeNow(): void {
   if (!db || !dbFilePath) return
-  writeFileSync(dbFilePath, Buffer.from(db.export()))
-  persistPending = false
+  try {
+    saveDatabase(dbFilePath, db)
+    persistPending = false
+    saveErrorReported = false
+  } catch (error) {
+    // Keep the write pending for the next save or quit. Avoid repeating a
+    // modal error on every playback-position update while the disk is full.
+    if (!onSaveError) throw error
+    if (!saveErrorReported) {
+      saveErrorReported = true
+      onSaveError(dbFilePath, (error as NodeJS.ErrnoException).code)
+    }
+  }
 }
 
 /** Queues a persist, coalescing rapid successive writes into one. */
@@ -502,4 +526,7 @@ export function closeDb(): void {
   }
   db = null
   dbFilePath = null
+  onSaveError = undefined
+  saveErrorReported = false
+  persistPending = false
 }
