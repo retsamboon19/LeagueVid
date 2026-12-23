@@ -2,8 +2,8 @@
 
 ## Workspace roles
 
-- `H:\LeagueVid` is the development workspace. Make all source, configuration, documentation, and release-preparation changes here.
-- `LeagueVid Main` is the installed release-build test area. Do not edit, patch, or copy development files into it directly.
+- `J:\LeagueVid` is the development checkout. Make all source, configuration, documentation, and release-preparation changes here. Use paths relative to this repository root for project files.
+- `J:\LeagueVid Main` is the installed release-build test area. Do not edit, patch, or copy development files into it directly.
 - The only supported way to change `LeagueVid Main` is through LeagueVid's **Check for Updates** flow after a newer release has been published.
 
 ## GitHub and release policy

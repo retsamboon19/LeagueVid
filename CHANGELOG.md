@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.1 — Safer library saves and recovery
+
+- LeagueVid now saves changes to a temporary file before replacing your library and keeps a separate backup.
+- If your library cannot open, you can restore a working automatic backup when one is available. Otherwise, you can quit or start with an empty library. LeagueVid preserves damaged files before proceeding.
+- Fixed a startup error that could appear when closing the window after a second launch.
+
+Automatic backups begin with this version. An empty library keeps your video files on disk, but you will need to import them again. Previously lost settings and tags require a working backup.
+
 ## v0.4.0 — Player Insights and advanced match filters
 
 - Open Insights to compare your performance with an earlier stretch of games or with players in the same role from your saved matches.
